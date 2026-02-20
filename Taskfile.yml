@@ -1,0 +1,126 @@
+# Umbra-ZK Taskfile
+# https://taskfile.dev
+version: '3'
+
+vars:
+  MODULE: github.com/umbra-research/umbra-zk
+  PROTO_DIR: proto
+  GEN_DIR: gen/go
+  VERSION: 0.1.0
+
+tasks:
+  # ──────────────────────────────────────────────
+  # Build
+  # ──────────────────────────────────────────────
+  build:
+    desc: Build all packages
+    cmds:
+      - go build -trimpath ./...
+
+  build-prover:
+    desc: Build the prover binary
+    cmds:
+      - go build -trimpath -o bin/prover ./cmd/prover
+
+  # ──────────────────────────────────────────────
+  # Test
+  # ──────────────────────────────────────────────
+  test:
+    desc: Run all tests with race detection
+    cmds:
+      - go test -v -count=1 -race ./...
+
+  test-circuit:
+    desc: Run circuit-specific tests
+    cmds:
+      - go test -v -count=1 ./pkg/circuit/delegation/...
+
+  # ──────────────────────────────────────────────
+  # Benchmarks
+  # ──────────────────────────────────────────────
+  bench:
+    desc: Run benchmarks for proof generation
+    cmds:
+      - go test -bench=. -benchmem -run=^$ ./pkg/circuit/delegation/...
+
+  # ──────────────────────────────────────────────
+  # Protobuf
+  # ──────────────────────────────────────────────
+  proto-gen:
+    desc: Generate Go code from Protobuf definitions
+    cmds:
+      - mkdir -p {{.GEN_DIR}}
+      - |
+        protoc \
+          --proto_path={{.PROTO_DIR}} \
+          --go_out={{.GEN_DIR}} --go_opt=paths=source_relative \
+          --go-grpc_out={{.GEN_DIR}} --go-grpc_opt=paths=source_relative \
+          {{.PROTO_DIR}}/umbra/v1/delegation.proto
+
+  # ──────────────────────────────────────────────
+  # Circuit Operations
+  # ──────────────────────────────────────────────
+  circuit-setup:
+    desc: Run Groth16 trusted setup and save keys
+    cmds:
+      - go run ./cmd/prover --setup
+
+  # ──────────────────────────────────────────────
+  # Server
+  # ──────────────────────────────────────────────
+  serve:
+    desc: Start the gRPC ProverService
+    cmds:
+      - go run ./cmd/prover --serve
+
+  # ──────────────────────────────────────────────
+  # Docker
+  # ──────────────────────────────────────────────
+  docker-build:
+    desc: Build the Docker image
+    cmds:
+      - docker build -t umbra-zk:{{.VERSION}} .
+
+  docker-run:
+    desc: Run the prover in Docker
+    cmds:
+      - docker run -p 50051:50051 umbra-zk:{{.VERSION}}
+
+  # ──────────────────────────────────────────────
+  # Quality
+  # ──────────────────────────────────────────────
+  lint:
+    desc: Run linter
+    cmds:
+      - golangci-lint run ./...
+
+  fmt:
+    desc: Format all Go files
+    cmds:
+      - gofmt -s -w .
+
+  vet:
+    desc: Run go vet
+    cmds:
+      - go vet ./...
+
+  # ──────────────────────────────────────────────
+  # CI Pipeline
+  # ──────────────────────────────────────────────
+  ci:
+    desc: Run the full CI pipeline
+    cmds:
+      - task: fmt
+      - task: vet
+      - task: build
+      - task: test
+
+  # ──────────────────────────────────────────────
+  # Clean
+  # ──────────────────────────────────────────────
+  clean:
+    desc: Remove build artifacts
+    cmds:
+      - rm -rf bin/ {{.GEN_DIR}}
+      - rm -f delegation.pk delegation.vk
+      - go clean -cache -testcache
